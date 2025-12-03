@@ -1,0 +1,36 @@
+# Cenarios de Teste E2E - RF040
+
+**Versao:** 1.0
+**Data:** 2025-12-01
+**RF Relacionado:** RF040 - Armazenamento WORM
+**UC Relacionado:** UC-RF040
+**Tipo:** End-to-End (Ponta a Ponta)
+
+---
+
+## Resumo de Cobertura
+
+| Categoria | Quantidade | IDs |
+|-----------|------------|-----|
+| Happy Path (Fluxo Feliz) | 5 | CN-E2E-01 a CN-E2E-05 |
+| Fluxos Criticos | 4 | CN-E2E-06 a CN-E2E-09 |
+| Integracao Real | 3 | CN-E2E-10 a CN-E2E-12 |
+| Seguranca E2E | 3 | CN-E2E-13 a CN-E2E-15 |
+| **TOTAL** | **15** | - |
+
+---
+
+## Principio de Separacao E2E
+
+> **E2E testa o FLUXO COMPLETO, de ponta a ponta.**
+> Foco em "Happy Path" (caminho feliz) e fluxos criticos.
+> Integracao real: Frontend + Backend + Banco de Dados + Storage WORM.
+> Nao mocka nada - usa ambiente real (ou staging).
+
+---
+
+## Historico de Alteracoes
+
+| Versao | Data | Autor | Descricao |
+|--------|------|-------|-----------|
+| 1.0 | 2025-12-01 | Agente Architect | Versao inicial |

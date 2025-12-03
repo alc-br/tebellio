@@ -1,0 +1,1946 @@
+ESPECIFICAÇÃO FUNCIONAL COMPLETA
+GED NOTARIAL SaaS
+Versão 3.0 - Documento Definitivo
+Gestão Eletrônica de Documentos para Cartórios
+Informação
+Valor
+Versão do Documento
+3.0 - Definitiva
+Data de Criação
+30/11/2025
+Última Atualização
+30/11/2025
+Status
+Aprovado para Desenvolvimento
+Classificação
+Confidencial
+ÍNDICE
+1. Introdução e Visão Geral
+2. Glossário e Definições
+3. Arquitetura do Sistema
+4. Atores e Perfis de Acesso
+5. Requisitos Funcionais Detalhados
+6. Requisitos Não-Funcionais
+7. Estruturas de Dados
+8. Fluxos de Estado e Transições
+9. Integrações e APIs
+10. Segurança e Auditoria
+11. Regras de Negócio Consolidadas
+12. Matriz de Rastreabilidade
+1. INTRODUÇÃO E VISÃO GERAL
+1.1 Propósito do Documento
+Este documento apresenta a especificação funcional completa do Sistema GED Notarial SaaS, destinado à gestão eletrônica de documentos para cartórios. O objetivo é fornecer todos os subsídios necessários para a criação de casos de uso, desenvolvimento, testes e implantação do sistema.
+O documento foi elaborado para ser auto-suficiente, contendo todas as regras de negócio, validações, fluxos e estruturas de dados necessárias para a implementação completa do sistema.
+1.2 Escopo do Sistema
+O GED Notarial SaaS é uma plataforma web de Gestão Eletrônica de Documentos projetada especificamente para o setor notarial brasileiro. O sistema oferece:
+Arquitetura Multi-tenant: Múltiplos cartórios em uma única plataforma com isolamento total de dados
+Multi-Competência: Suporte a Notas, Registro Civil, RTD, Protesto dentro do mesmo cartório
+Multi-Acervo (Séries): Separação de acervos de Sede e Distritais
+API-First: Integração nativa com ERPs (Verus, ANSATA, E-Scriba)
+Correição Online: Portal para Juízes Corregedores
+Assinatura Digital ICP-Brasil: Certificados A1 e A3
+1.3 Diferenciais Competitivos
+O sistema foi projetado para superar as limitações dos GEDs tradicionais do mercado notarial:
+Mesa de Indexação Inteligente: Interface otimizada para produtividade do escrevente
+Busca em menos de 1 segundo: Elasticsearch/Meilisearch para recuperação instantânea
+Smart Retrieval: Recuperação inteligente por intervalo de páginas
+Migração Automatizada: Ferramenta de importação de acervos legados
+Chave de Vinculação Única: Sincronização perfeita com ERPs via Hash
+2. GLOSSÁRIO E DEFINIÇÕES
+Termo
+Definição
+Tenant
+Entidade de nível superior representando um cartório cliente. Todos os dados são segregados por TenantID.
+Competência
+Atribuição legal do cartório (Tabelionato de Notas, Registro Civil, RTD, Protesto). Cada competência possui acervos independentes.
+Série (Acervo)
+Subdivisão da competência para resolver colisões de numeração (ex: Sede vs Distrito de Vila Nova).
+Livro
+Unidade de organização documental. Possui numeração sequencial dentro da Série.
+Folha
+Página física do livro. Pode ser Simplex (só frente) ou Duplex (frente e verso).
+Ato
+Registro jurídico composto por uma ou mais folhas do livro.
+IntegrationHash
+Chave UUID gerada pelo ERP para vincular univocamente um livro do ERP ao livro do GED.
+PAdES
+PDF Advanced Electronic Signatures - Padrão de assinatura digital em PDF compatível com ICP-Brasil.
+WORM
+Write Once Read Many - Armazenamento imutável para garantia de integridade jurídica.
+OCR
+Optical Character Recognition - Reconhecimento óptico de caracteres para pesquisa full-text.
+Flipbook
+Visualizador que simula o folhear de páginas físicas.
+Smart Retrieval
+Recuperação inteligente de intervalo de páginas via API.
+Bulk Scan
+Digitalização em massa de livro completo em único PDF.
+Correição
+Inspeção judicial periódica dos livros e atos do cartório.
+3. ARQUITETURA DO SISTEMA
+3.1 Modelo Multi-Tenant
+O sistema utiliza Multi-tenancy Lógico com isolamento por coluna TenantID. Esta abordagem oferece:
+Escalabilidade: Um único banco de dados serve múltiplos clientes
+Custo-efetividade: Recursos compartilhados reduzem custos operacionais
+Segurança: Filtro de TenantID aplicado em todas as queries via middleware
+3.2 Hierarquia de Dados
+A estrutura hierárquica do sistema segue a ordem:
+Tenant → Competência → Série → Livro → Folha/Documento
+Cada nível herda e propaga o isolamento do nível superior. Não é possível acessar dados de um Tenant a partir de outro, mesmo com conhecimento dos IDs internos.
+3.3 Arquitetura de Armazenamento
+Os arquivos digitalizados são armazenados em Object Storage (S3-compatible) com a seguinte estrutura de namespace obrigatória:
+/{TenantID}/{CompetenceCode}/{SeriesCode}/{BookNumber}/{PageNumber}_{Side}.{ext}
+Exemplo: /CART001/NOTAS/SEDE/LIVRO100/001_FRENTE.pdf
+3.4 Componentes Principais
+Componente
+Tecnologia
+Responsabilidade
+API Gateway
+Kong/AWS API Gateway
+Autenticação, Rate Limiting, Roteamento
+Backend
+Node.js/NestJS
+Lógica de negócio, Validações, Orquestração
+Banco de Dados
+PostgreSQL
+Dados relacionais, Metadados, Auditoria
+Search Engine
+Elasticsearch/Meilisearch
+Busca full-text, OCR indexado
+Object Storage
+MinIO/S3
+Armazenamento WORM de documentos
+Cache
+Redis
+Sessões, Cache de queries frequentes
+Message Queue
+RabbitMQ/SQS
+Processamento assíncrono, OCR, Assinatura
+Frontend
+React/Next.js
+Interface do usuário, Flipbook
+4. ATORES E PERFIS DE ACESSO
+4.1 Matriz de Atores
+Ator
+Descrição
+Nível de Acesso
+Autenticação
+Super Admin
+Administrador da plataforma SaaS (Anthropic/Fornecedor)
+Global - Todos os Tenants
+MFA Obrigatório
+Admin do Cartório
+Tabelião ou Responsável Técnico do Cartório
+Tenant completo
+Login + Certificado Digital
+Gerente de Competência
+Responsável por uma atribuição específica
+Competência específica
+Login + Senha
+Operador/Escrevente
+Funcionário que realiza digitalização e indexação
+Competência específica
+Login + Senha
+Consultor
+Acesso somente leitura para consultas
+Competência específica
+Login + Senha
+Sistema Terceiro (API)
+ERP como Verus, ANSATA, E-Scriba
+Via API Key + Hash
+API Key + Secret
+Juiz Corregedor
+Magistrado para inspeção judicial
+Leitura de Livros
+Link Temporário + OTP
+4.2 Permissões Detalhadas por Ator
+4.2.1 Super Admin
+Criar, editar, suspender e excluir Tenants
+Configurar limites de armazenamento e usuários por plano
+Acessar métricas e logs de infraestrutura
+Realizar manutenções e atualizações do sistema
+NÃO pode acessar conteúdo de documentos dos clientes
+4.2.2 Admin do Cartório
+Criar e gerenciar Competências dentro do Tenant
+Criar e gerenciar Séries (Acervos)
+Gerenciar usuários e permissões
+Configurar regras de numeração de livros e folhas
+Gerar e revogar API Keys para integrações
+Acessar relatórios e trilha de auditoria
+Configurar certificados digitais A1/A3
+Criar links de Correição para Juízes
+4.2.3 Operador/Escrevente
+Digitalizar e fazer upload de documentos
+Indexar metadados dos documentos
+Executar OCR em documentos
+Buscar e visualizar documentos da sua competência
+NÃO pode excluir documentos
+NÃO pode alterar configurações do sistema
+5. REQUISITOS FUNCIONAIS DETALHADOS
+5.1 Módulo 01: Core SaaS e Gestão de Tenants
+Este módulo estabelece a base da arquitetura multi-tenant e o isolamento de dados.
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-001
+Isolamento de Tenant
+O sistema DEVE garantir isolamento completo de dados entre Tenants.
+Toda query ao banco DEVE incluir filtro por TenantID.
+O TenantID é extraído do token JWT e injetado automaticamente pelo middleware.
+RN-001.1: Queries sem TenantID devem ser bloqueadas no middleware.
+RN-001.2: Tentativa de acesso cross-tenant deve gerar log de segurança.
+RN-001.3: APIs públicas (login) são as únicas sem filtro de Tenant.
+RF-002
+Gestão de Competências
+O sistema DEVE permitir criar múltiplas Competências por Tenant.
+Competências pré-definidas: NOTAS, CIVIL, RTD, PROTESTO, IMOVEIS.
+Cada Competência possui configurações independentes.
+RN-002.1: Mínimo de 1 Competência por Tenant.
+RN-002.2: Código da Competência único dentro do Tenant.
+RN-002.3: Competência não pode ser excluída se possuir Séries ativas.
+RF-003
+Controle de Acesso Granular
+O sistema DEVE implementar RBAC (Role-Based Access Control).
+Permissões são atribuídas por Competência.
+Usuário pode ter roles diferentes em Competências diferentes.
+RN-003.1: Admin do Cartório tem acesso a todas as Competências.
+RN-003.2: Operador só acessa Competências explicitamente atribuídas.
+RN-003.3: Permissões são verificadas em cada requisição.
+RF-004
+Configuração de Numeração
+O Admin DEVE poder configurar regras de numeração por Competência.
+Opções: Sequencial simples, Por ano, Por tipo de livro.
+Prefixos e sufixos customizáveis.
+RN-004.1: Formato padrão: {PREFIXO}{NUMERO}{SUFIXO}.
+RN-004.2: Reset anual opcional (reinicia em 1 todo ano).
+RN-004.3: Validação de unicidade dentro da Série.
+RF-005
+Gestão de Séries (Acervos)
+O sistema DEVE permitir criar múltiplas Séries por Competência.
+Séries resolvem colisão de Livros homônimos (Sede vs Distrito).
+Cada Série possui código único dentro da Competência.
+RN-005.1: Série padrão 'SEDE' criada automaticamente.
+RN-005.2: Código da Série: máx 20 caracteres alfanuméricos.
+RN-005.3: Série com livros não pode ser excluída, apenas inativada.
+RN-005.4: Namespace de arquivos inclui SeriesCode obrigatoriamente.
+RF-006
+Cadastro de Tenant
+Super Admin DEVE poder criar novo Tenant.
+Dados obrigatórios: CNPJ, Razão Social, CNS, E-mail, Plano.
+Tenant inicia com status 'Pendente Ativação'.
+RN-006.1: CNPJ validado (dígitos verificadores).
+RN-006.2: CNS (Código Nacional da Serventia) único na plataforma.
+RN-006.3: E-mail de ativação enviado ao Admin do Cartório.
+RN-006.4: Limites de storage/usuários conforme plano selecionado.
+RF-007
+Suspensão de Tenant
+Super Admin DEVE poder suspender Tenant inadimplente.
+Suspensão bloqueia login de todos os usuários.
+Dados são preservados por 90 dias.
+RN-007.1: APIs de leitura continuam funcionando para integrações.
+RN-007.2: Upload de novos documentos é bloqueado.
+RN-007.3: Após 90 dias, dados podem ser arquivados (cold storage).
+5.2 Módulo 02: Captura, Ingestão e Paginação
+Este módulo gerencia todo o processo de digitalização, upload e organização das páginas.
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-010
+Tipologia Documental
+O sistema DEVE distinguir dois tipos de documento:
+1. Atos de Livro: Vinculados a folhas numeradas de um livro.
+2. Documentos de Pasta: Arquivos auxiliares sem numeração de livro.
+RN-010.1: Atos de Livro obrigatoriamente vinculados a Série e Livro.
+RN-010.2: Documentos de Pasta podem ter classificação livre.
+RN-010.3: Ambos passam por validação de integridade (hash).
+RF-011
+Upload de Arquivo Individual
+Operador DEVE poder fazer upload de arquivo único.
+Formatos aceitos: PDF, TIFF, JPG, PNG.
+Tamanho máximo: 50MB por arquivo.
+RN-011.1: Validação de MIME type real (não apenas extensão).
+RN-011.2: Arquivos corrompidos são rejeitados.
+RN-011.3: Geração automática de thumbnail para preview.
+RN-011.4: Hash SHA-256 calculado e armazenado.
+RF-012
+Migração de Acervo Legado
+O sistema DEVE fornecer ferramenta de importação em massa.
+Aceita estrutura de pastas do sistema anterior.
+Mapeamento de metadados via planilha CSV.
+RN-012.1: Importação em background (assíncrona).
+RN-012.2: Relatório de erros ao final do processo.
+RN-012.3: Rollback automático em caso de falha crítica.
+RN-012.4: Duplicatas detectadas por hash não são reimportadas.
+RF-013
+Validação de Integridade
+Todo arquivo DEVE ter hash SHA-256 calculado no upload.
+Hash é verificado em cada download.
+Alteração de conteúdo gera alerta de segurança.
+RN-013.1: Hash armazenado no banco de dados.
+RN-013.2: Verificação de integridade em schedule diário.
+RN-013.3: Divergência de hash bloqueia acesso ao arquivo.
+RN-013.4: Notificação automática ao Admin em caso de divergência.
+RF-014
+Namespace de Armazenamento
+Arquivos DEVEM seguir estrutura de namespace obrigatória.
+Padrão: /{TenantID}/{Competence}/{Series}/{Book}/{Page}_{Side}.{ext}
+Estrutura garante unicidade e organização lógica.
+RN-014.1: TenantID é UUID do Tenant.
+RN-014.2: Series é código da Série (ex: SEDE, DISTVN).
+RN-014.3: Side é FRENTE ou VERSO (ou UNICA se Simplex).
+RN-014.4: Nomes de arquivo normalizados (sem acentos, espaços).
+RF-015
+Digitalização em Massa (Bulk Scan)
+O sistema DEVE aceitar PDF único com livro completo.
+Sistema faz split automático em páginas individuais.
+Numeração sequencial automática respeitando config de paginação.
+RN-015.1: PDF de entrada até 500MB.
+RN-015.2: Split gera arquivos individuais por página.
+RN-015.3: Ordem de páginas baseada na ordem do PDF.
+RN-015.4: Em modo Duplex, páginas ímpares = Frente, pares = Verso.
+RN-015.5: Processamento assíncrono com barra de progresso.
+RF-016
+Controle de Paginação (Frente/Verso)
+Cada Livro DEVE ter configuração de paginação:
+1. Simplex: 1 folha = 1 imagem (páginas 1, 2, 3...).
+2. Duplex: 1 folha = 2 imagens (1-F, 1-V, 2-F, 2-V...).
+Configuração definida na criação do livro.
+RN-016.1: Modo padrão: Duplex.
+RN-016.2: Modo não pode ser alterado após primeira página inserida.
+RN-016.3: Em Duplex, sistema valida sequência F-V-F-V.
+RN-016.4: Em Simplex, campo 'Side' sempre = 'UNICA'.
+RN-016.5: Folha física = número inteiro (1, 2, 3).
+RN-016.6: Página = Folha + Side (1-FRENTE, 1-VERSO).
+RF-017
+Reposicionamento de Página
+Operador DEVE poder reordenar páginas dentro do livro.
+Sistema registra versão anterior (histórico).
+Reordenação gera log de auditoria.
+RN-017.1: Apenas Admin e Operador autorizado podem reordenar.
+RN-017.2: Não permitido em livros fechados.
+RN-017.3: Renumeração automática das páginas subsequentes.
+RN-017.4: Operação registrada com usuário, data e justificativa.
+RF-018
+Exclusão Lógica de Página
+Páginas não são excluídas fisicamente, apenas marcadas.
+Página excluída não aparece em buscas normais.
+Recuperação possível por Admin.
+RN-018.1: Somente Admin pode excluir páginas.
+RN-018.2: Motivo da exclusão é obrigatório.
+RN-018.3: Página excluída visível em 'Lixeira' por 30 dias.
+RN-018.4: Exclusão definitiva apenas pelo Super Admin.
+5.3 Módulo 03: Processamento OCR
+Este módulo gerencia a extração de texto de imagens para busca full-text.
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-020
+OCR Automático na Ingestão
+Sistema DEVE executar OCR automaticamente no upload.
+Texto extraído é indexado para busca full-text.
+Suporte a português, inglês e espanhol.
+RN-020.1: OCR executado em background (assíncrono).
+RN-020.2: Status do documento: 'Pendente OCR', 'OCR Concluído', 'OCR Falhou'.
+RN-020.3: Reprocessamento manual disponível em caso de falha.
+RN-020.4: Qualidade mínima de imagem: 150 DPI.
+RF-021
+Indexação com Metadados
+Texto OCR DEVE ser indexado junto com metadados.
+Metadados: Série, Livro, Folha, Data, Tipo de Ato.
+Busca pode filtrar por qualquer combinação.
+RN-021.1: Índice atualizado em até 5 segundos após OCR.
+RN-021.2: Metadados obrigatórios validados antes da indexação.
+RN-021.3: Campos customizáveis por Competência.
+RF-022
+Campos Dinâmicos por Competência
+Admin DEVE poder criar campos customizados por Competência.
+Tipos: Texto, Número, Data, Lista de valores.
+Campos podem ser obrigatórios ou opcionais.
+RN-022.1: Máximo 20 campos customizados por Competência.
+RN-022.2: Nome do campo único dentro da Competência.
+RN-022.3: Campos já preenchidos não podem ter tipo alterado.
+RN-022.4: Campo obrigatório bloqueia salvamento sem valor.
+RF-023
+Sugestão Inteligente (IA)
+Sistema DEVE sugerir preenchimento de campos via IA.
+Baseado no texto OCR e padrões de documentos similares.
+Operador confirma ou corrige sugestão.
+RN-023.1: Sugestão não é aplicada automaticamente.
+RN-023.2: Confiança mínima de 80% para exibir sugestão.
+RN-023.3: Feedback do operador alimenta modelo de ML.
+RN-023.4: Sugestões desabilitáveis por Competência.
+RF-024
+Mesa de Indexação Inteligente
+Interface otimizada para indexação rápida.
+Visualização do documento lado a lado com campos.
+Atalhos de teclado para navegação.
+RN-024.1: Zoom e rotação de imagem disponíveis.
+RN-024.2: Campos navegáveis por Tab.
+RN-024.3: Salvamento com Ctrl+S ou Enter no último campo.
+RN-024.4: Auto-advance para próximo documento não indexado.
+RF-025
+OCR Sob Demanda (Retroativo)
+Operador DEVE poder executar OCR em documentos já existentes.
+Útil para acervos migrados sem OCR.
+Execução individual ou em lote.
+RN-025.1: Seleção de múltiplos documentos para lote.
+RN-025.2: OCR em lote limitado a 1000 documentos por execução.
+RN-025.3: Prioridade de fila: Individual > Lote.
+RN-025.4: Notificação ao término do processamento.
+RF-026
+Conversão para PDF Pesquisável
+Sistema DEVE converter imagens em PDF com camada de texto.
+Resultado: PDF/A com OCR embutido.
+Original preservado, PDF gerado como versão adicional.
+RN-026.1: Formatos de entrada: TIFF, JPG, PNG.
+RN-026.2: PDF/A-2b gerado como padrão.
+RN-026.3: Metadados XMP incluídos no PDF.
+RN-026.4: Tamanho do PDF otimizado (compressão de imagem).
+5.4 Módulo 04: Busca e Recuperação
+Este módulo implementa a funcionalidade de busca rápida e recuperação de documentos.
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-030
+Busca Unificada (Google-like)
+Campo único de busca pesquisa em todos os campos.
+Busca por OCR, metadados, número de livro/folha.
+Resultado em menos de 1 segundo.
+RN-030.1: Busca limitada à Competência do usuário.
+RN-030.2: Resultado paginado (20 itens por página).
+RN-030.3: Ordenação por relevância (padrão) ou data.
+RN-030.4: Highlight nos trechos encontrados.
+RF-031
+Filtros Avançados
+Busca DEVE permitir filtros combinados.
+Filtros: Série, Livro, Período, Tipo de Ato, Status OCR.
+Filtros salvos como 'Favoritos'.
+RN-031.1: Filtros aplicados com operador AND.
+RN-031.2: Range de datas com calendário visual.
+RN-031.3: Autocomplete em campos de lista.
+RN-031.4: Máximo 10 filtros salvos por usuário.
+RF-032
+Busca por Intervalo de Páginas
+Usuário DEVE poder buscar por range de folhas.
+Exemplo: Livro 100, Folhas 1 a 10.
+Retorna todas as páginas do intervalo.
+RN-032.1: Série obrigatória se houver mais de uma.
+RN-032.2: Intervalo máximo: 100 folhas por busca.
+RN-032.3: Inclui Frente e Verso se livro for Duplex.
+RN-032.4: Resultado pode ser exportado como PDF único.
+RF-033
+Visualização de Documento
+Documento DEVE ser visualizado inline no navegador.
+Suporte a PDF, imagens e multi-página.
+Zoom, rotação e download disponíveis.
+RN-033.1: Viewer carrega em até 2 segundos.
+RN-033.2: Navegação entre páginas do mesmo livro.
+RN-033.3: Marca d'água opcional com dados do visualizador.
+RN-033.4: Download registrado em log de auditoria.
+RF-034
+Exportação de Resultados
+Resultado de busca DEVE ser exportável.
+Formatos: PDF (merge), ZIP (arquivos separados), CSV (metadados).
+Limite de exportação configurável por plano.
+RN-034.1: Máximo 100 documentos por exportação.
+RN-034.2: Exportação gera link temporário (24h).
+RN-034.3: Marca d'água aplicada em PDF exportado.
+RN-034.4: CSV inclui todos os metadados e link para documento.
+5.5 Módulo 05: Segurança e Assinatura Digital
+Este módulo garante a integridade, autenticidade e validade jurídica dos documentos.
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-040
+Armazenamento WORM
+Documentos DEVEM ser armazenados em modo WORM.
+Write Once Read Many garante imutabilidade.
+Object Lock com retenção configurável.
+RN-040.1: Retenção mínima: 5 anos (padrão legal).
+RN-040.2: Retenção configurável por Competência.
+RN-040.3: Documentos não podem ser sobrescritos.
+RN-040.4: Exclusão só permitida após período de retenção.
+RF-041
+Criptografia em Repouso
+Todos os arquivos DEVEM ser criptografados em repouso.
+AES-256 para arquivos no storage.
+Chaves gerenciadas por KMS.
+RN-041.1: Chave única por Tenant.
+RN-041.2: Rotação de chaves a cada 12 meses.
+RN-041.3: Backup de chaves em HSM separado.
+RN-041.4: Descriptografia transparente para usuários autorizados.
+RF-042
+Criptografia em Trânsito
+Toda comunicação DEVE usar TLS 1.3.
+Certificados SSL válidos e atualizados.
+HSTS habilitado.
+RN-042.1: Redirecionamento automático HTTP para HTTPS.
+RN-042.2: Certificados com validade mínima de 30 dias.
+RN-042.3: Renovação automática de certificados.
+RN-042.4: Cipher suites seguros apenas.
+RF-043
+Assinatura Digital ICP-Brasil
+Sistema DEVE suportar assinatura com certificados A1 e A3.
+Padrão PAdES para PDFs.
+Validação de certificado em tempo real.
+RN-043.1: Verificação de validade do certificado antes de assinar.
+RN-043.2: Verificação de revogação (CRL/OCSP).
+RN-043.3: Timestamp incluído na assinatura (carimbo do tempo).
+RN-043.4: LTV (Long Term Validation) habilitado.
+RF-044
+Assinatura em Lote (Batch)
+Tabelião DEVE poder assinar múltiplos documentos de uma vez.
+Seleção por Livro inteiro ou seleção manual.
+Assinatura aplicada individualmente em cada arquivo.
+RN-044.1: PIN/Senha do certificado solicitado uma vez por lote.
+RN-044.2: Assinatura embutida no PDF (PAdES-B ou PAdES-LTV).
+RN-044.3: Cada página/arquivo recebe assinatura própria.
+RN-044.4: Falha em um item não cancela lote inteiro.
+RN-044.5: Relatório de assinatura ao final do lote.
+RF-045
+Granularidade de Assinatura
+Sistema DEVE respeitar granularidade configurada.
+Opções: Por página, Por ato (grupo de páginas), Por livro.
+Configuração por Competência.
+RN-045.1: Padrão: Por página (máxima granularidade).
+RN-045.2: Por ato requer agrupamento prévio de páginas.
+RN-045.3: Por livro gera PDF único assinado.
+RN-045.4: Alteração de granularidade não afeta já assinados.
+RF-046
+Verificação de Assinatura
+Sistema DEVE validar assinaturas existentes.
+Exibição de status: Válida, Inválida, Expirada.
+Detalhes do assinante visíveis.
+RN-046.1: Validação ao abrir documento assinado.
+RN-046.2: Alerta visual para assinatura inválida.
+RN-046.3: Cadeia de certificação verificada até raiz ICP-Brasil.
+RN-046.4: Histórico de validações armazenado.
+RF-047
+Gestão de Certificados
+Admin DEVE poder cadastrar certificados A1.
+Suporte a múltiplos certificados por Tenant.
+Alerta de expiração com 30, 15 e 7 dias.
+RN-047.1: Certificado A1 armazenado criptografado.
+RN-047.2: Senha do certificado não armazenada (informada a cada uso).
+RN-047.3: Certificado A3 requer driver instalado na máquina.
+RN-047.4: Integração com token USB/Smartcard via plugin.
+5.6 Módulo 06: Auditoria e Compliance
+Este módulo garante rastreabilidade total de ações para fins de auditoria e compliance.
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-050
+Trilha de Auditoria Completa
+TODA ação no sistema DEVE ser registrada.
+Registro imutável e à prova de adulteração.
+Retenção mínima de 5 anos.
+RN-050.1: Campos obrigatórios: Timestamp, UserID, TenantID, Ação, Recurso, IP.
+RN-050.2: Logs armazenados em storage separado (append-only).
+RN-050.3: Hash encadeado para detectar adulteração.
+RN-050.4: Exportação de logs para auditoria externa.
+RF-051
+Consulta de Logs
+Admin DEVE poder consultar logs de auditoria.
+Filtros: Usuário, Período, Tipo de Ação, Recurso.
+Exportação em CSV e JSON.
+RN-051.1: Acesso a logs requer permissão específica.
+RN-051.2: Consulta também é logada (auditoria de auditoria).
+RN-051.3: Resultado paginado (100 registros por página).
+RN-051.4: Busca por texto em campo de detalhes.
+RF-052
+Relatórios de Atividade
+Sistema DEVE gerar relatórios periódicos de atividade.
+Métricas: Uploads, Acessos, Assinaturas, Erros.
+Envio automático por e-mail (semanal/mensal).
+RN-052.1: Relatório por Competência disponível.
+RN-052.2: Gráficos de tendência (últimos 12 meses).
+RN-052.3: Alertas de anomalias (picos de acesso).
+RN-052.4: Formato: PDF ou Excel.
+RF-053
+Detecção de Anomalias
+Sistema DEVE detectar comportamentos anômalos.
+Padrões: Múltiplas falhas de login, downloads em massa, acesso fora de horário.
+Alertas em tempo real para Admin.
+RN-053.1: 5 falhas de login = bloqueio temporário (15 min).
+RN-053.2: Download de mais de 50 docs/hora = alerta.
+RN-053.3: Acesso fora do horário configurado = log destacado.
+RN-053.4: Notificação por e-mail e push no app.
+5.7 Módulo 07: Gestão de Livros
+Este módulo gerencia o ciclo de vida completo dos livros notariais.
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-060
+Cadastro de Tipo de Livro
+Admin DEVE poder cadastrar tipos de livro por Competência.
+Exemplos: Livro A (Nascimento), Livro B (Casamento), Livro de Notas.
+Cada tipo define prefixo e regras específicas.
+RN-060.1: Código do tipo único dentro da Competência.
+RN-060.2: Prefixo obrigatório (ex: A, B, N).
+RN-060.3: Tipos padrão criados automaticamente por Competência.
+RN-060.4: Tipo com livros não pode ser excluído.
+RF-061
+Abertura de Livro
+Sistema DEVE permitir abertura de novo livro.
+Vinculação obrigatória à Série.
+Numeração automática ou manual.
+RN-061.1: Livro anterior (mesmo tipo/série) deve estar fechado ou próximo do limite.
+RN-061.2: Número do livro único dentro da Série+Tipo.
+RN-061.3: Máximo de folhas definido na abertura.
+RN-061.4: Modo de paginação (Simplex/Duplex) definido na abertura.
+RN-061.5: Status inicial: 'Aberto'.
+RF-062
+Termo de Abertura
+Sistema DEVE gerar Termo de Abertura automaticamente.
+Modelo configurável por Competência.
+Campos: Número, Data, Folhas, Responsável.
+RN-062.1: Termo gerado como primeira página do livro (Folha 0).
+RN-062.2: Assinatura digital do Tabelião obrigatória.
+RN-062.3: Modelo editável pelo Admin.
+RN-062.4: Campos dinâmicos: {{NUMERO_LIVRO}}, {{DATA}}, {{FOLHAS}}.
+RF-063
+Fechamento de Livro
+Sistema DEVE permitir fechamento do livro.
+Fechamento impede novas inserções.
+Gera Termo de Encerramento.
+RN-063.1: Fechamento apenas por Admin ou usuário autorizado.
+RN-063.2: Motivo do fechamento obrigatório.
+RN-063.3: Motivos: Limite atingido, Encerramento de ano, Manual.
+RN-063.4: Livro fechado não aceita novas páginas.
+RN-063.5: Retiificações ainda permitidas via processo específico.
+RF-064
+Termo de Encerramento
+Sistema DEVE gerar Termo de Encerramento automaticamente.
+Inclui: Total de folhas utilizadas, Data, Responsável.
+Modelo configurável.
+RN-064.1: Termo inserido como última página do livro.
+RN-064.2: Assinatura digital obrigatória.
+RN-064.3: Após encerramento, livro fica 'Somente Leitura'.
+RN-064.4: Campos: {{TOTAL_FOLHAS}}, {{DATA_ENCERRAMENTO}}.
+RF-065
+Livro Eterno (Digital)
+Livro digital DEVE suportar quantidade ilimitada de folhas.
+Sem necessidade de 'fechar' por limite físico.
+Fechamento apenas por encerramento de período.
+RN-065.1: Configuração 'Limite de Folhas = 0' indica ilimitado.
+RN-065.2: Recomendação de fechamento anual para organização.
+RN-065.3: Numeração continua sequencialmente sem reset.
+RN-065.4: Relatórios parciais podem ser gerados a qualquer momento.
+RF-066
+Controle de Folhas Disponíveis
+Sistema DEVE controlar folhas utilizadas vs disponíveis.
+Alerta ao atingir 90% da capacidade.
+Bloqueio automático ao atingir limite.
+RN-066.1: Dashboard exibe ocupação do livro.
+RN-066.2: Notificação ao Admin em 90%.
+RN-066.3: Inserção bloqueada em 100% até fechamento.
+RN-066.4: Override disponível para Admin com justificativa.
+RF-070
+Abertura com Série
+Todo livro DEVE estar vinculado a uma Série.
+Série define namespace de armazenamento.
+Livros de Séries diferentes podem ter mesmo número.
+RN-070.1: Série obrigatória na criação do livro.
+RN-070.2: Série não pode ser alterada após criação.
+RN-070.3: Ex: Série 'SEDE' Livro 100, Série 'DISTVN' Livro 100 coexistem.
+RF-072
+Validação de Paginação
+Sistema DEVE validar inserção conforme modo do livro.
+Simplex: não aceita 'Verso'.
+Duplex: exige sequência Frente-Verso.
+RN-072.1: Em Simplex, Side sempre = 'UNICA'.
+RN-072.2: Em Duplex, não pode inserir Verso sem Frente.
+RN-072.3: Em Duplex, não pode inserir nova Frente sem Verso anterior.
+RN-072.4: Exceção: Página em branco pode ser inserida como placeholder.
+RF-078
+Chave de Vinculação (Hash)
+Todo livro DEVE ter campo IntegrationHash opcional.
+Hash gerado pelo ERP e informado ao GED.
+Garante sincronismo entre sistemas.
+RN-078.1: IntegrationHash único dentro do Tenant.
+RN-078.2: Formato: UUID v4 ou string alfanumérica de 32 caracteres.
+RN-078.3: Hash não pode ser alterado após primeira página inserida.
+RN-078.4: APIs de integração usam Hash como chave de busca.
+5.8 Módulo 08: Correição Online
+Este módulo permite que Juízes Corregedores realizem inspeções remotas dos livros.
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-080
+Portal do Juiz Corregedor
+Sistema DEVE fornecer portal específico para Juízes.
+Acesso via link temporário com autenticação.
+Interface simplificada de leitura.
+RN-080.1: Link gerado pelo Admin do Cartório.
+RN-080.2: Validade do link: 1 a 30 dias (configurável).
+RN-080.3: Autenticação por OTP enviado por e-mail.
+RN-080.4: Acesso limitado aos livros selecionados.
+RF-081
+Geração de Link de Correição
+Admin DEVE poder gerar link de acesso para correição.
+Seleção de livros específicos ou período.
+E-mail de convite enviado ao Juiz.
+RN-081.1: Campos obrigatórios: Nome do Juiz, E-mail, Livros, Validade.
+RN-081.2: Máximo 50 livros por sessão de correição.
+RN-081.3: Link pode ser revogado a qualquer momento.
+RN-081.4: Log de geração e acesso registrado.
+RF-082
+Visualizador Flipbook
+Livro DEVE ser apresentado em formato flipbook.
+Experiência de folhear páginas.
+Navegação por índice e busca.
+RN-082.1: Animação de virar página.
+RN-082.2: Zoom em área específica.
+RN-082.3: Miniaturas para navegação rápida.
+RN-082.4: Modo tela cheia disponível.
+RF-083
+Anotações do Corregedor
+Juiz DEVE poder fazer anotações durante correição.
+Anotações vinculadas à página específica.
+Exportação de relatório de anotações.
+RN-083.1: Anotações privadas (só visíveis pelo autor).
+RN-083.2: Opção de compartilhar com Cartório.
+RN-083.3: Relatório final em PDF com páginas anotadas.
+RN-083.4: Anotações preservadas durante validade do link.
+RF-084
+Relatório de Correição
+Sistema DEVE gerar relatório ao fim da correição.
+Inclui: Livros acessados, Tempo de análise, Anotações.
+Enviado automaticamente ao Cartório.
+RN-084.1: Gerado automaticamente ao expirar link ou manualmente.
+RN-084.2: PDF com sumário e detalhes.
+RN-084.3: Armazenado no histórico de correições do Tenant.
+RN-084.4: Assinatura digital do Juiz opcional.
+5.9 Módulo 09: API de Integração
+Este módulo define as APIs para integração com sistemas terceiros (ERPs).
+ID
+Requisito
+Descrição Detalhada
+Regras de Negócio
+RF-090
+Autenticação de API
+APIs DEVEM usar autenticação via API Key + Secret.
+Token JWT gerado para sessão.
+Rate limiting por cliente.
+RN-090.1: API Key única por integração.
+RN-090.2: Secret nunca trafega em texto plano.
+RN-090.3: Token JWT expira em 1 hora.
+RN-090.4: Rate limit: 100 req/min por API Key.
+RN-090.5: Logs de todas as chamadas de API.
+RF-091
+Endpoint: CreateBook
+ERP DEVE poder criar livro no GED via API.
+Sincroniza criação entre sistemas.
+Retorna ID do livro e confirmação.
+RN-091.1: POST /api/v1/books
+RN-091.2: Body: { seriesCode, bookNumber, bookType, maxPages, paginationType, integrationHash }
+RN-091.3: integrationHash obrigatório e único.
+RN-091.4: Retorno: { bookId, status, createdAt }
+RN-091.5: Erro 409 se livro já existe com mesmo número na série.
+RF-092
+Endpoint: UploadPage
+ERP DEVE poder enviar página para livro existente.
+Upload via multipart/form-data.
+Numeração automática ou especificada.
+RN-092.1: POST /api/v1/books/{bookHash}/pages
+RN-092.2: Form: file (binary), pageNumber (opcional), side (FRENTE/VERSO).
+RN-092.3: Se pageNumber omitido, usa próximo disponível.
+RN-092.4: Retorno: { pageId, pageNumber, side, hash }
+RN-092.5: Erro 400 se violar regra de paginação.
+RF-093
+Endpoint: GetPagesByRange
+ERP DEVE poder solicitar intervalo de páginas.
+Sistema retorna PDF mergeado ou array de imagens.
+Chave é o IntegrationHash do livro.
+RN-093.1: GET /api/v1/books/{bookHash}/pages?start={n}&end={m}&format={pdf|zip}
+RN-093.2: Inclui Frente e Verso se livro for Duplex.
+RN-093.3: Formato padrão: PDF mergeado.
+RN-093.4: Intervalo máximo: 100 folhas.
+RN-093.5: Tempo de resposta < 2 segundos.
+RF-094
+Endpoint: GetSinglePage
+ERP DEVE poder solicitar página específica.
+Retorna imagem ou PDF da página.
+Útil para montar certidões.
+RN-094.1: GET /api/v1/books/{bookHash}/pages/{pageNumber}?side={FRENTE|VERSO}
+RN-094.2: Retorno: binary (image/pdf) ou JSON com URL temporária.
+RN-094.3: URL temporária válida por 5 minutos.
+RN-094.4: Cache habilitado (304 Not Modified se não alterado).
+RF-095
+Endpoint: SearchDocuments
+ERP DEVE poder buscar documentos via API.
+Busca full-text e por metadados.
+Resultado paginado.
+RN-095.1: POST /api/v1/search
+RN-095.2: Body: { query, filters, page, pageSize }
+RN-095.3: Filtros: seriesCode, bookNumber, dateRange, customFields.
+RN-095.4: Retorno: { total, page, results: [{ id, bookNumber, pageNumber, excerpt }] }
+RN-095.5: Máximo 50 resultados por página.
+RF-096
+Endpoint: GetBookInfo
+ERP DEVE poder consultar informações do livro.
+Retorna metadados, status, estatísticas.
+Verifica existência via Hash.
+RN-096.1: GET /api/v1/books/{bookHash}
+RN-096.2: Retorno: { bookId, number, series, type, status, totalPages, lastPageAt }
+RN-096.3: Erro 404 se Hash não encontrado.
+RN-096.4: Cache de 60 segundos para performance.
+RF-097
+Webhook de Eventos
+Sistema DEVE notificar ERP sobre eventos relevantes.
+Eventos: Página adicionada, Livro fechado, Assinatura concluída.
+Retry automático em caso de falha.
+RN-097.1: Webhook configurável por API Key.
+RN-097.2: Payload: { event, timestamp, data }
+RN-097.3: Retry: 3 tentativas com backoff exponencial.
+RN-097.4: Log de todas as entregas (sucesso e falha).
+RN-097.5: Timeout de resposta: 10 segundos.
+6. REQUISITOS NÃO-FUNCIONAIS
+6.1 Performance
+ID
+Requisito
+Métrica
+Limite
+RNF-001
+Tempo de resposta de busca
+P95
+< 1 segundo
+RNF-002
+Tempo de upload de arquivo
+P95
+< 3 segundos (até 10MB)
+RNF-003
+Tempo de resposta da API
+P95
+< 500ms
+RNF-004
+Processamento OCR
+Mediana
+< 10 segundos por página
+RNF-005
+Renderização de Flipbook
+P95
+< 2 segundos para 200 páginas
+RNF-006
+Smart Retrieval (GetPagesByRange)
+P95
+< 2 segundos para 100 folhas
+6.2 Disponibilidade e Escalabilidade
+ID
+Requisito
+Descrição
+RNF-010
+Disponibilidade
+99.5% uptime mensal (excluindo janelas de manutenção)
+RNF-011
+RPO (Recovery Point Objective)
+Máximo 1 hora de perda de dados em caso de desastre
+RNF-012
+RTO (Recovery Time Objective)
+Máximo 4 horas para recuperação completa
+RNF-013
+Escalabilidade horizontal
+Sistema deve suportar aumento de carga adicionando instâncias
+RNF-014
+Capacidade de storage
+Mínimo 10TB por Tenant sem degradação de performance
+6.3 Segurança
+ID
+Requisito
+Descrição
+RNF-020
+Autenticação
+MFA obrigatório para Admin; opcional para demais
+RNF-021
+Sessão
+Timeout de sessão: 30 minutos de inatividade
+RNF-022
+Senhas
+Mínimo 12 caracteres, complexidade obrigatória
+RNF-023
+Logs de segurança
+Retenção mínima de 2 anos
+RNF-024
+Pentest
+Teste de penetração anual obrigatório
+RNF-025
+Compliance
+LGPD, ISO 27001, ICP-Brasil
+6.4 Usabilidade
+ID
+Requisito
+Descrição
+RNF-030
+Responsividade
+Interface adaptável a desktop, tablet e mobile
+RNF-031
+Acessibilidade
+WCAG 2.1 nível AA
+RNF-032
+Idioma
+Português brasileiro como padrão
+RNF-033
+Navegadores
+Chrome, Firefox, Edge, Safari (últimas 2 versões)
+RNF-034
+Onboarding
+Wizard de configuração inicial para novos Tenants
+7. ESTRUTURAS DE DADOS
+7.1 Entidades Principais
+7.1.1 Tenant (Cartório)
+Campo
+Tipo
+Obrigatório
+Descrição
+id
+UUID
+Sim
+Identificador único (PK)
+cnpj
+VARCHAR(14)
+Sim
+CNPJ sem formatação
+cns
+VARCHAR(20)
+Sim
+Código Nacional da Serventia
+razaoSocial
+VARCHAR(200)
+Sim
+Nome oficial do cartório
+nomeFantasia
+VARCHAR(200)
+Não
+Nome de exibição
+email
+VARCHAR(100)
+Sim
+E-mail principal
+telefone
+VARCHAR(20)
+Não
+Telefone de contato
+endereco
+JSON
+Sim
+Endereço completo (logradouro, cidade, UF, CEP)
+plano
+ENUM
+Sim
+BASIC, PROFESSIONAL, ENTERPRISE
+status
+ENUM
+Sim
+PENDING, ACTIVE, SUSPENDED, CANCELLED
+limiteStorage
+BIGINT
+Sim
+Limite em bytes
+limiteUsuarios
+INT
+Sim
+Máximo de usuários
+createdAt
+TIMESTAMP
+Sim
+Data de criação
+updatedAt
+TIMESTAMP
+Sim
+Última atualização
+7.1.2 Competence (Competência)
+Campo
+Tipo
+Obrigatório
+Descrição
+id
+UUID
+Sim
+Identificador único (PK)
+tenantId
+UUID
+Sim
+FK para Tenant
+code
+VARCHAR(20)
+Sim
+Código único (NOTAS, CIVIL, RTD, PROTESTO)
+name
+VARCHAR(100)
+Sim
+Nome descritivo
+description
+TEXT
+Não
+Descrição detalhada
+config
+JSON
+Não
+Configurações específicas
+isActive
+BOOLEAN
+Sim
+Status ativo/inativo
+createdAt
+TIMESTAMP
+Sim
+Data de criação
+7.1.3 Series (Série/Acervo)
+Campo
+Tipo
+Obrigatório
+Descrição
+id
+UUID
+Sim
+Identificador único (PK)
+tenantId
+UUID
+Sim
+FK para Tenant
+competenceId
+UUID
+Sim
+FK para Competence
+code
+VARCHAR(20)
+Sim
+Código único (SEDE, DISTVN)
+name
+VARCHAR(100)
+Sim
+Nome descritivo
+description
+TEXT
+Não
+Descrição (origem do acervo)
+isDefault
+BOOLEAN
+Sim
+Se é a série padrão
+isActive
+BOOLEAN
+Sim
+Status ativo/inativo
+createdAt
+TIMESTAMP
+Sim
+Data de criação
+7.1.4 BookType (Tipo de Livro)
+Campo
+Tipo
+Obrigatório
+Descrição
+id
+UUID
+Sim
+Identificador único (PK)
+tenantId
+UUID
+Sim
+FK para Tenant
+competenceId
+UUID
+Sim
+FK para Competence
+code
+VARCHAR(10)
+Sim
+Código (A, B, N, E)
+name
+VARCHAR(100)
+Sim
+Nome (Livro A - Nascimentos)
+prefix
+VARCHAR(10)
+Sim
+Prefixo para numeração
+defaultMaxPages
+INT
+Não
+Máximo padrão de folhas
+defaultPaginationType
+ENUM
+Sim
+SIMPLEX ou DUPLEX
+isActive
+BOOLEAN
+Sim
+Status
+createdAt
+TIMESTAMP
+Sim
+Data de criação
+7.1.5 Book (Livro)
+Campo
+Tipo
+Obrigatório
+Descrição
+id
+UUID
+Sim
+Identificador único (PK)
+tenantId
+UUID
+Sim
+FK para Tenant
+competenceId
+UUID
+Sim
+FK para Competence
+seriesId
+UUID
+Sim
+FK para Series
+bookTypeId
+UUID
+Sim
+FK para BookType
+number
+VARCHAR(20)
+Sim
+Número do livro
+integrationHash
+VARCHAR(64)
+Não
+Hash de vinculação com ERP
+maxPages
+INT
+Não
+Máximo de folhas (0 = ilimitado)
+currentPage
+INT
+Sim
+Última folha utilizada
+paginationType
+ENUM
+Sim
+SIMPLEX ou DUPLEX
+status
+ENUM
+Sim
+OPEN, CLOSED, ARCHIVED
+openedAt
+TIMESTAMP
+Sim
+Data de abertura
+closedAt
+TIMESTAMP
+Não
+Data de fechamento
+closureReason
+VARCHAR(200)
+Não
+Motivo do fechamento
+createdAt
+TIMESTAMP
+Sim
+Data de criação
+updatedAt
+TIMESTAMP
+Sim
+Última atualização
+7.1.6 Page (Página/Documento)
+Campo
+Tipo
+Obrigatório
+Descrição
+id
+UUID
+Sim
+Identificador único (PK)
+tenantId
+UUID
+Sim
+FK para Tenant
+bookId
+UUID
+Sim
+FK para Book
+physicalPageNumber
+INT
+Sim
+Número da folha física (1, 2, 3...)
+side
+ENUM
+Sim
+FRONT, BACK, SINGLE
+sequenceNumber
+INT
+Sim
+Ordem absoluta no livro
+storagePath
+VARCHAR(500)
+Sim
+Caminho no object storage
+originalFileName
+VARCHAR(200)
+Sim
+Nome original do arquivo
+mimeType
+VARCHAR(50)
+Sim
+Tipo MIME do arquivo
+fileSize
+BIGINT
+Sim
+Tamanho em bytes
+contentHash
+VARCHAR(64)
+Sim
+SHA-256 do conteúdo
+ocrStatus
+ENUM
+Sim
+PENDING, PROCESSING, COMPLETED, FAILED
+ocrText
+TEXT
+Não
+Texto extraído por OCR
+isSigned
+BOOLEAN
+Sim
+Se está assinado digitalmente
+signedAt
+TIMESTAMP
+Não
+Data da assinatura
+signedBy
+UUID
+Não
+FK para User que assinou
+isDeleted
+BOOLEAN
+Sim
+Exclusão lógica
+deletedAt
+TIMESTAMP
+Não
+Data da exclusão
+deletedBy
+UUID
+Não
+FK para User que excluiu
+deletionReason
+VARCHAR(200)
+Não
+Motivo da exclusão
+metadata
+JSON
+Não
+Metadados customizados
+createdAt
+TIMESTAMP
+Sim
+Data de criação
+createdBy
+UUID
+Sim
+FK para User que criou
+7.1.7 User (Usuário)
+Campo
+Tipo
+Obrigatório
+Descrição
+id
+UUID
+Sim
+Identificador único (PK)
+tenantId
+UUID
+Não
+FK para Tenant (null para Super Admin)
+email
+VARCHAR(100)
+Sim
+E-mail único
+passwordHash
+VARCHAR(200)
+Sim
+Hash da senha (bcrypt)
+name
+VARCHAR(100)
+Sim
+Nome completo
+cpf
+VARCHAR(11)
+Não
+CPF sem formatação
+role
+ENUM
+Sim
+SUPER_ADMIN, TENANT_ADMIN, MANAGER, OPERATOR, VIEWER
+status
+ENUM
+Sim
+ACTIVE, INACTIVE, BLOCKED
+mfaEnabled
+BOOLEAN
+Sim
+MFA habilitado
+mfaSecret
+VARCHAR(100)
+Não
+Secret do TOTP
+lastLoginAt
+TIMESTAMP
+Não
+Último login
+failedLoginAttempts
+INT
+Sim
+Tentativas de login falhas
+blockedUntil
+TIMESTAMP
+Não
+Bloqueio temporário até
+createdAt
+TIMESTAMP
+Sim
+Data de criação
+7.1.8 AuditLog (Log de Auditoria)
+Campo
+Tipo
+Obrigatório
+Descrição
+id
+UUID
+Sim
+Identificador único (PK)
+tenantId
+UUID
+Não
+FK para Tenant
+userId
+UUID
+Não
+FK para User (null para sistema)
+action
+VARCHAR(50)
+Sim
+Ação executada (CREATE, READ, UPDATE, DELETE, LOGIN, etc)
+resource
+VARCHAR(50)
+Sim
+Recurso afetado (BOOK, PAGE, USER, etc)
+resourceId
+UUID
+Não
+ID do recurso afetado
+details
+JSON
+Não
+Detalhes adicionais
+ipAddress
+VARCHAR(45)
+Sim
+IP do cliente
+userAgent
+VARCHAR(300)
+Não
+User-Agent do navegador
+previousHash
+VARCHAR(64)
+Sim
+Hash do registro anterior (encadeamento)
+currentHash
+VARCHAR(64)
+Sim
+Hash do registro atual
+createdAt
+TIMESTAMP
+Sim
+Data/hora da ação
+8. FLUXOS DE ESTADO E TRANSIÇÕES
+8.1 Estados do Livro
+Estado
+Descrição
+Transições Permitidas
+OPEN
+Livro aberto, aceita inserção de páginas
+OPEN → CLOSED
+CLOSED
+Livro fechado, somente leitura
+CLOSED → ARCHIVED
+ARCHIVED
+Livro arquivado, movido para cold storage
+Estado final
+Regras de transição:
+OPEN → CLOSED: Requer motivo; gera Termo de Encerramento; bloqueia inserções
+CLOSED → ARCHIVED: Executado automaticamente após período configurado (ex: 5 anos); move arquivos para cold storage
+8.2 Estados do OCR
+Estado
+Descrição
+Transições Permitidas
+PENDING
+Aguardando processamento na fila
+PENDING → PROCESSING
+PROCESSING
+OCR em execução
+PROCESSING → COMPLETED, PROCESSING → FAILED
+COMPLETED
+OCR concluído com sucesso
+COMPLETED → PENDING (reprocessamento manual)
+FAILED
+OCR falhou
+FAILED → PENDING (retry manual)
+8.3 Estados do Tenant
+Estado
+Descrição
+Transições Permitidas
+PENDING
+Aguardando ativação inicial
+PENDING → ACTIVE
+ACTIVE
+Tenant ativo e operacional
+ACTIVE → SUSPENDED, ACTIVE → CANCELLED
+SUSPENDED
+Suspenso por inadimplência ou violação
+SUSPENDED → ACTIVE, SUSPENDED → CANCELLED
+CANCELLED
+Contrato encerrado
+Estado final (dados arquivados)
+8.4 Estados do Usuário
+Estado
+Descrição
+Transições Permitidas
+ACTIVE
+Usuário ativo, pode fazer login
+ACTIVE → INACTIVE, ACTIVE → BLOCKED
+INACTIVE
+Usuário inativo, não pode fazer login
+INACTIVE → ACTIVE
+BLOCKED
+Bloqueado temporariamente (falhas de login)
+BLOCKED → ACTIVE (automático após timeout)
+9. INTEGRAÇÕES E APIs
+9.1 Diagrama de Integração
+O sistema se integra com os seguintes componentes externos:
+Sistema Externo
+Tipo de Integração
+Protocolo
+Direção
+ERP (Verus, ANSATA, E-Scriba)
+API REST
+HTTPS/JSON
+Bidirecional
+ICP-Brasil (Autoridade Certificadora)
+Validação de Certificados
+HTTPS/CRL/OCSP
+GED → AC
+Autoridade de Tempo
+Carimbo do Tempo
+TSP (RFC 3161)
+GED → AT
+Object Storage (S3/MinIO)
+Armazenamento
+S3 Protocol
+GED → Storage
+Elasticsearch/Meilisearch
+Indexação de Busca
+HTTP API
+GED → Search
+E-mail (SMTP)
+Notificações
+SMTP/TLS
+GED → E-mail
+OCR Engine (Tesseract/Cloud)
+Extração de Texto
+API/CLI
+GED → OCR
+9.2 Especificação de API REST
+Base URL: https://api.gednotarial.com.br/v1
+Autenticação: Bearer Token (JWT)
+9.2.1 Autenticação
+POST /auth/token
+Request: { "apiKey": "xxx", "secret": "yyy" }
+Response: { "accessToken": "jwt...", "expiresIn": 3600 }
+9.2.2 Gestão de Livros
+POST /books - Criar livro
+GET /books/{hash} - Consultar livro por hash
+PUT /books/{hash}/close - Fechar livro
+9.2.3 Gestão de Páginas
+POST /books/{hash}/pages - Upload de página
+GET /books/{hash}/pages - Listar páginas
+GET /books/{hash}/pages/{number} - Obter página específica
+GET /books/{hash}/pages/range?start=1&end=10 - Smart Retrieval
+9.2.4 Busca
+POST /search - Busca full-text
+GET /search/suggestions - Autocomplete
+9.3 Webhooks
+O sistema dispara webhooks para os seguintes eventos:
+Evento
+Trigger
+Payload
+page.created
+Nova página inserida
+{ bookHash, pageNumber, side, createdAt }
+page.signed
+Página assinada
+{ bookHash, pageNumber, signedBy, signedAt }
+book.closed
+Livro fechado
+{ bookHash, closedAt, reason, totalPages }
+ocr.completed
+OCR concluído
+{ pageId, bookHash, pageNumber, status }
+audit.anomaly
+Anomalia detectada
+{ type, userId, details, detectedAt }
+10. SEGURANÇA E AUDITORIA
+10.1 Modelo de Autenticação
+O sistema implementa múltiplas camadas de autenticação:
+Usuários humanos: Login (e-mail + senha) + MFA opcional (TOTP)
+Admin do Cartório: Login + Certificado Digital ICP-Brasil obrigatório
+APIs de integração: API Key + Secret + JWT
+Juiz Corregedor: Link temporário + OTP por e-mail
+10.2 Modelo de Autorização (RBAC)
+Recurso
+Super Admin
+Tenant Admin
+Manager
+Operator
+Viewer
+Tenant - CRUD
+✓
+—
+—
+—
+—
+Competência - CRUD
+✓
+✓
+—
+—
+—
+Série - CRUD
+✓
+✓
+✓
+—
+—
+Livro - Criar/Fechar
+✓
+✓
+✓
+—
+—
+Página - Upload
+✓
+✓
+✓
+✓
+—
+Página - Visualizar
+✓
+✓
+✓
+✓
+✓
+Página - Excluir
+✓
+✓
+—
+—
+—
+Assinatura Digital
+✓
+✓
+✓
+—
+—
+Auditoria - Consultar
+✓
+✓
+—
+—
+—
+API Key - Gerenciar
+✓
+✓
+—
+—
+—
+10.3 Trilha de Auditoria
+Todas as ações são registradas com os seguintes atributos:
+Timestamp com precisão de milissegundos (UTC)
+Identificação do usuário ou sistema
+Ação executada (verbo)
+Recurso afetado (substantivo + ID)
+IP de origem
+User-Agent
+Hash encadeado (blockchain-like) para integridade
+10.4 Conformidade Legal
+O sistema foi projetado em conformidade com:
+LGPD - Lei Geral de Proteção de Dados
+Provimento CNJ nº 74/2018 - Padrões de tecnologia da informação para cartórios
+ICP-Brasil - Infraestrutura de Chaves Públicas
+ISO 27001 - Gestão de Segurança da Informação
+11. REGRAS DE NEGÓCIO CONSOLIDADAS
+Esta seção consolida todas as regras de negócio referenciadas nos requisitos funcionais para fácil consulta.
+11.1 Regras de Isolamento e Segurança
+ID
+Regra
+Descrição
+RN-001.1
+Query sem TenantID
+Queries sem filtro de TenantID são bloqueadas no middleware
+RN-001.2
+Acesso cross-tenant
+Tentativa de acesso a dados de outro Tenant gera log de segurança e bloqueio
+RN-001.3
+APIs públicas
+Apenas endpoints de autenticação funcionam sem Tenant
+RN-003.1
+Admin full access
+Admin do Cartório tem acesso a todas as Competências do seu Tenant
+RN-003.2
+Operador restrito
+Operador só acessa Competências explicitamente atribuídas
+RN-003.3
+Verificação por request
+Permissões são verificadas em cada requisição HTTP
+11.2 Regras de Estrutura de Dados
+ID
+Regra
+Descrição
+RN-002.1
+Competência mínima
+Mínimo de 1 Competência por Tenant
+RN-002.2
+Código único
+Código da Competência único dentro do Tenant
+RN-002.3
+Exclusão bloqueada
+Competência com Séries ativas não pode ser excluída
+RN-005.1
+Série padrão
+Série 'SEDE' criada automaticamente em nova Competência
+RN-005.2
+Código de série
+Máximo 20 caracteres alfanuméricos, sem espaços
+RN-005.3
+Série com livros
+Série com livros não pode ser excluída, apenas inativada
+RN-070.1
+Série obrigatória
+Série é obrigatória na criação de livro
+RN-070.2
+Série imutável
+Série não pode ser alterada após criação do livro
+RN-078.1
+Hash único
+IntegrationHash único dentro do Tenant
+RN-078.3
+Hash imutável
+Hash não pode ser alterado após primeira página inserida
+11.3 Regras de Paginação
+ID
+Regra
+Descrição
+RN-016.1
+Modo padrão
+Modo de paginação padrão é DUPLEX
+RN-016.2
+Modo imutável
+Modo não pode ser alterado após primeira página inserida
+RN-016.3
+Sequência Duplex
+Em Duplex, sistema valida sequência FRENTE-VERSO-FRENTE-VERSO
+RN-016.4
+Simplex sem verso
+Em Simplex, campo Side sempre = 'SINGLE'
+RN-016.5
+Folha física
+Número da folha física é inteiro positivo (1, 2, 3...)
+RN-016.6
+Página composta
+Identificador completo = Folha + Side (ex: 1-FRENTE)
+RN-072.1
+Simplex único
+Em Simplex, inserção com Side diferente de SINGLE é rejeitada
+RN-072.2
+Verso sem frente
+Em Duplex, não pode inserir VERSO sem FRENTE correspondente
+RN-072.3
+Frente sem verso anterior
+Em Duplex, não pode inserir FRENTE sem VERSO da folha anterior
+RN-072.4
+Placeholder permitido
+Exceção: página em branco pode ser inserida como placeholder
+11.4 Regras de Livro
+ID
+Regra
+Descrição
+RN-061.1
+Livro anterior
+Para abrir novo livro, anterior (mesmo tipo/série) deve estar fechado ou acima de 90%
+RN-061.2
+Número único
+Número do livro único dentro de Série + Tipo
+RN-061.3
+Máximo de folhas
+Máximo de folhas deve ser definido na abertura (0 = ilimitado)
+RN-061.4
+Paginação na abertura
+Modo de paginação definido obrigatoriamente na abertura
+RN-061.5
+Status inicial
+Livro inicia com status OPEN
+RN-063.1
+Permissão fechamento
+Fechamento apenas por Admin ou usuário com permissão específica
+RN-063.2
+Motivo obrigatório
+Motivo de fechamento é campo obrigatório
+RN-063.4
+Livro fechado
+Livro fechado não aceita novas páginas
+RN-063.5
+Retificações
+Retificações em livro fechado via processo específico com justificativa
+RN-065.1
+Limite zero
+Configuração maxPages = 0 indica livro eterno (ilimitado)
+RN-066.2
+Alerta 90%
+Notificação ao Admin quando livro atinge 90% da capacidade
+RN-066.3
+Bloqueio 100%
+Inserção bloqueada ao atingir 100% até fechamento formal
+11.5 Regras de OCR e Indexação
+ID
+Regra
+Descrição
+RN-020.1
+OCR assíncrono
+OCR é executado em background (fila de processamento)
+RN-020.2
+Estados OCR
+Estados válidos: PENDING, PROCESSING, COMPLETED, FAILED
+RN-020.3
+Reprocessamento
+Reprocessamento manual disponível para status FAILED
+RN-020.4
+Qualidade mínima
+Imagem deve ter mínimo 150 DPI para OCR efetivo
+RN-021.1
+Índice atualizado
+Índice de busca atualizado em até 5 segundos após OCR
+RN-022.1
+Campos customizados
+Máximo 20 campos customizados por Competência
+RN-022.3
+Tipo imutável
+Campos já preenchidos não podem ter tipo alterado
+RN-025.2
+Lote OCR
+OCR em lote limitado a 1000 documentos por execução
+11.6 Regras de Assinatura Digital
+ID
+Regra
+Descrição
+RN-043.1
+Validação prévia
+Certificado validado (validade) antes de cada assinatura
+RN-043.2
+Verificação revogação
+Certificado verificado contra CRL/OCSP
+RN-043.3
+Carimbo do tempo
+Timestamp TSA incluído em todas as assinaturas
+RN-043.4
+LTV habilitado
+Long Term Validation habilitado para validade futura
+RN-044.1
+PIN único
+PIN/senha solicitado uma única vez por lote de assinaturas
+RN-044.2
+PAdES embutido
+Assinatura embutida no PDF (não anexada)
+RN-044.3
+Assinatura individual
+Cada página/arquivo recebe assinatura própria em lote
+RN-044.4
+Falha parcial
+Falha em um item não cancela lote inteiro; itens bem-sucedidos são preservados
+RN-045.1
+Granularidade padrão
+Granularidade padrão: por página (máxima)
+RN-047.1
+A1 criptografado
+Certificado A1 armazenado com criptografia AES-256
+RN-047.2
+Senha não armazenada
+Senha do certificado NUNCA é armazenada; solicitada a cada uso
+11.7 Regras de Auditoria
+ID
+Regra
+Descrição
+RN-050.1
+Campos obrigatórios
+Log deve conter: Timestamp, UserID, TenantID, Ação, Recurso, IP
+RN-050.2
+Storage separado
+Logs em storage append-only separado do banco principal
+RN-050.3
+Hash encadeado
+Cada registro contém hash do anterior para detectar adulteração
+RN-050.4
+Exportação
+Logs exportáveis em CSV/JSON para auditoria externa
+RN-051.2
+Auditoria da auditoria
+Consulta de logs também é registrada (meta-auditoria)
+RN-053.1
+Bloqueio por tentativas
+5 falhas de login = bloqueio temporário de 15 minutos
+RN-053.2
+Alerta de downloads
+Download de mais de 50 documentos/hora gera alerta
+RN-053.3
+Acesso fora de horário
+Acesso fora do horário configurado gera log destacado
+11.8 Regras de API e Integração
+ID
+Regra
+Descrição
+RN-090.1
+API Key única
+Uma API Key por integração (não compartilhada)
+RN-090.2
+Secret seguro
+Secret nunca trafega em texto plano; sempre HTTPS
+RN-090.3
+Token expira
+JWT de API expira em 1 hora
+RN-090.4
+Rate limit
+100 requisições/minuto por API Key
+RN-091.3
+Hash obrigatório
+IntegrationHash obrigatório na criação via API
+RN-091.5
+Duplicidade
+Erro 409 se livro já existe com mesmo número na série
+RN-093.4
+Intervalo máximo
+GetPagesByRange limitado a 100 folhas por requisição
+RN-093.5
+Tempo resposta
+Smart Retrieval deve responder em menos de 2 segundos
+RN-097.3
+Retry webhook
+3 tentativas com backoff exponencial (1s, 2s, 4s)
+RN-097.5
+Timeout webhook
+Resposta do cliente deve vir em até 10 segundos
+11.9 Regras de Correição
+ID
+Regra
+Descrição
+RN-080.1
+Link gerado por Admin
+Apenas Admin do Cartório pode gerar links de correição
+RN-080.2
+Validade configurável
+Link válido de 1 a 30 dias (configurado na geração)
+RN-080.3
+Autenticação OTP
+Juiz autentica via código OTP enviado por e-mail
+RN-080.4
+Acesso restrito
+Juiz só acessa livros selecionados no link
+RN-081.1
+Campos obrigatórios
+Nome do Juiz, E-mail, Lista de Livros, Validade
+RN-081.2
+Limite de livros
+Máximo 50 livros por sessão de correição
+RN-081.3
+Revogação
+Link pode ser revogado a qualquer momento pelo Admin
+RN-083.1
+Anotações privadas
+Anotações do Juiz são privadas por padrão
+RN-083.2
+Compartilhamento opcional
+Juiz pode optar por compartilhar anotações com Cartório
+12. MATRIZ DE RASTREABILIDADE
+Esta matriz relaciona Requisitos Funcionais com Regras de Negócio, Casos de Uso e Módulos.
+RF
+Módulo
+Regras Associadas
+Casos de Uso Relacionados
+RF-001
+Core SaaS
+RN-001.1, RN-001.2, RN-001.3
+UC-001: Login no Sistema
+RF-005
+Core SaaS
+RN-005.1 a RN-005.4
+UC-005: Gerenciar Séries
+RF-015
+Captura
+RN-015.1 a RN-015.5
+UC-010: Digitalização em Massa
+RF-016
+Captura
+RN-016.1 a RN-016.6
+UC-011: Upload de Página
+RF-020
+OCR
+RN-020.1 a RN-020.4
+UC-020: Processar OCR
+RF-030
+Busca
+RN-030.1 a RN-030.4
+UC-030: Buscar Documento
+RF-044
+Assinatura
+RN-044.1 a RN-044.5
+UC-044: Assinar em Lote
+RF-061
+Livros
+RN-061.1 a RN-061.5
+UC-061: Abrir Novo Livro
+RF-078
+Livros
+RN-078.1 a RN-078.4
+UC-078: Vincular Livro ao ERP
+RF-080
+Correição
+RN-080.1 a RN-080.4
+UC-080: Gerar Link de Correição
+RF-093
+API
+RN-093.1 a RN-093.5
+UC-093: Smart Retrieval via API
+APÊNDICE A: CHECKLIST DE IMPLEMENTAÇÃO
+Lista de verificação para garantir cobertura completa da especificação:
+[ ] Middleware de isolamento de Tenant implementado e testado
+[ ] CRUD completo de Competências com validações
+[ ] CRUD completo de Séries com série padrão automática
+[ ] CRUD de Livros com validação de paginação Simplex/Duplex
+[ ] Upload de página com validação de sequência Frente/Verso
+[ ] Bulk Scan com split automático de PDF
+[ ] OCR assíncrono com fila de processamento
+[ ] Busca full-text com Elasticsearch/Meilisearch
+[ ] Assinatura digital PAdES com certificados A1/A3
+[ ] API REST com todos os endpoints documentados
+[ ] Smart Retrieval (GetPagesByRange) implementado
+[ ] Portal de Correição com Flipbook
+[ ] Trilha de auditoria com hash encadeado
+[ ] Webhooks para eventos principais
+[ ] Testes de performance conforme RNFs
+[ ] Documentação de API (OpenAPI/Swagger)
+— FIM DO DOCUMENTO —
+Versão 3.0 - Documento Definitivo para Desenvolvimento

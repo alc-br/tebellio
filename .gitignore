@@ -1,0 +1,74 @@
+# Arquivos Temporários
+.temp/
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.env.prod
+**/.env
+**/.env.*
+
+# IDEs
+.vscode/
+.idea/
+*.sublime-*
+*.code-workspace
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+logs/
+*.log
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Backend específico
+system/backend/.env
+system/backend/dist/
+system/backend/node_modules/
+system/backend/uploads/
+
+# Frontend específico
+system/frontend/.angular/
+system/frontend/dist/
+system/frontend/node_modules/
+system/frontend/.env
+
+# Deploy
+.deploy/.env.prod
+
+# Docker
+docker-compose.override.yml
+
+# Certificados SSL (não commitar)
+*.pem
+*.key
+*.crt
+
+# Backups
+*.backup
+*.bak

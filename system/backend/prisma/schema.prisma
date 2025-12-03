@@ -1,0 +1,57 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ========================================
+// MODELO MULTI-TENANCY (OBRIGATÓRIO)
+// ========================================
+// REGRA DE OURO: Nenhuma query ao banco pode ser feita sem o contexto do tenantId
+// Todas as tabelas de negócio DEVEM ter tenantId
+
+model Tenant {
+  id        String   @id @default(uuid())
+  name      String
+  subdomain String   @unique  // Ex: cliente1.saas.com
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relações
+  users     User[]
+
+  @@map("tenants")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String   // Hash Argon2
+  name      String
+  role      UserRole @default(USER)
+
+  // MULTI-TENANCY: OBRIGATÓRIO EM TODAS AS TABELAS DE NEGÓCIO
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tenantId]) // Performance crítica
+  @@index([email, tenantId]) // Busca otimizada
+  @@map("users")
+}
+
+enum UserRole {
+  ADMIN
+  USER
+  GUEST
+}
